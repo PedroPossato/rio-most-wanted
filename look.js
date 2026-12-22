@@ -49,7 +49,7 @@ export function noiseTexture(size = 256, seed = 3) { // ruído fractal ladrilhá
   const t = new THREE.DataTexture(d, size, size, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 export const NOISE = noiseTexture();
-export const TIME = { value: 0 };
+export const TIME = { value: 0 }, TUN = { value: 0 }; // TUN: 0 = olho no dia lá fora, 1 = dentro do túnel
 
 export const QUALITY = [
   { n: 'BAIXA', d: 'computador fraco · sem sombras nem efeitos', pr: .8, sh: 0, msaa: 0, post: false, veg: .35, far: .55 },
@@ -98,8 +98,9 @@ export function createLook(canvas, scene, camera, qIdx) {
   const rgt = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN).normalize(), upv = new THREE.Vector3().crossVectors(SUN, rgt), tmp = new THREE.Vector3();
   let tunK = 0;
   function lights(px, py, pz, h, inTun, dt) {
-    tunK += ((inTun ? 1 : 0) - tunK) * Math.min(1, 5 * dt); const o = 1 - tunK;
-    sun.intensity = 3.9 * o; hemi.intensity = .45 + 1.38 * o; scene.fog.color.setScalar(1 - .55 * tunK);
+    tunK += (+inTun - tunK) * Math.min(1, 8 * dt); TUN.value = tunK; const o = 1 - tunK;
+    // com sombras, o próprio túnel tapa o sol: lá fora continua dia. Sem sombras (BAIXA), apaga o sol aos poucos
+    sun.intensity = 3.9 * (1 - tunK * (Q.sh ? .15 : .8)); hemi.intensity = 1.83 - (Q.sh ? .9 : 1.2) * tunK; scene.fog.color.setScalar(1 - .2 * tunK);
     const f = 62; tmp.set(px + Math.sin(h) * f, py, pz + Math.cos(h) * f);
     const tx = 2 * SR / (Q.sh || 1024), a = Math.round(tmp.dot(rgt) / tx) * tx, b = Math.round(tmp.dot(upv) / tx) * tx, c = tmp.dot(SUN); // sem cintilar
     tmp.set(0, 0, 0).addScaledVector(rgt, a).addScaledVector(upv, b).addScaledVector(SUN, c); sun.target.position.copy(tmp); sun.position.copy(tmp).addScaledVector(SUN, 340);

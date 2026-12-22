@@ -71,6 +71,11 @@ function buildRouteData(rd, ri) {
     const m = i < pts.length - 1 ? (cum[i] + cum[i + 1]) / 2 : cum[i];
     pts[i].y = yAt(cum[i]); pts[i].tun = dentro(rx.tun, m) ? 1 : 0; pts[i].br = !pts[i].tun && dentro(rx.br, m) ? 1 : 0;
   }
+  for (let i = 1; i < pts.length; i++) { // passagem curta com cotovelo na boca: fica aberta (a testa de concreto cobria a pista)
+    if (!pts[i].tun || pts[i - 1].tun) continue; let j = i; while (j < pts.length - 1 && pts[j].tun) j++;
+    const hd = k => Math.atan2(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z), vira = k => k < 1 || k > pts.length - 2 ? 0 : Math.abs(Math.atan2(Math.sin(hd(k) - hd(k - 1)), Math.cos(hd(k) - hd(k - 1))));
+    if (cum[j] - cum[i] < 70 && Math.max(vira(i), vira(j)) > .6) { for (let k = i; k < j; k++) pts[k].tun = 0; }
+  }
   for (let i = 0; i < pts.length; i++) { // rampa (m/m) suavizada, p/ inclinar carro e câmera
     const a = Math.max(0, i - 1), b = Math.min(pts.length - 1, i + 1); pts[i].g = (pts[b].y - pts[a].y) / Math.max(1, cum[b] - cum[a]);
   }
@@ -1488,7 +1493,7 @@ function frame() {
   } else { cargaMax = 1; cargaT = 0; }
   env.update(player.x, player.z, player.h, dt, carregando ? 90 : 0);
   COR.update(r.c.s, carregando ? 60 : 3, false);
-  setCarEnvIntensity(look.lights(player.x, r.c.y, player.z, player.h, !!r.c.tun, dt) * .88 + .12);
+  setCarEnvIntensity(look.lights(player.x, r.c.y, player.z, player.h, r.c.tun ? env.tunIn(r.c.s) : 0, dt) * .88 + .12);
   look.render(dt, Math.min(1, Math.max(0, (Math.abs(r.fwd) - 28) / 60) + (r.nosOn ? .45 : 0)));
   if (!carregando && !document.hidden) look.adapt();
 }

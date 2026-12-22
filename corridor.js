@@ -1,7 +1,7 @@
 // Corredor da rota ativa: pista com marcação no shader, defensas, postes, fiação,
 // placas, passarelas, viadutos, túneis, outdoors. Montado em trechos de ~500 m.
 import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
-import { NOISE, TIME, SKY_GLSL } from './look.js';
+import { NOISE, TIME, TUN, SKY_GLSL } from './look.js';
 import { canvasTex, foliageTexture } from './textures.js';
 import { hash } from './env.js';
 void SKY_GLSL; void TIME; void foliageTexture;
@@ -24,9 +24,9 @@ export function createCorridor({ scene, look, env, MAP_DATA }) {
   const crack = crackTexture(); crack.wrapS = crack.wrapT = THREE.RepeatWrapping; crack.colorSpace = THREE.NoColorSpace;
   const roadM = new THREE.MeshStandardMaterial({ roughness: .9, metalness: 0, envMap: look.env, envMapIntensity: .5 });
   roadM.onBeforeCompile = s => {
-    s.uniforms.N = { value: NOISE }; s.uniforms.K = { value: crack };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aP; attribute vec4 aI; varying vec2 vP; flat varying vec3 vI; varying float vH; varying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = aP; vI = aI.xyw; vH = aI.z; vW = (modelMatrix * vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vP; flat varying vec3 vI; varying float vH; varying vec3 vW; uniform sampler2D N, K; float rgh; float tunL;
+    s.uniforms.N = { value: NOISE }; s.uniforms.K = { value: crack }; s.uniforms.TK = TUN;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aP; attribute vec4 aI; varying vec2 vP; flat varying vec3 vI; varying float vT; varying float vH; varying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = aP; vI = aI.xyw; vT = aI.w; vH = aI.z; vW = (modelMatrix * vec4(position,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vP; flat varying vec3 vI; varying float vT; varying float vH; varying vec3 vW; uniform float TK; uniform sampler2D N, K; float rgh; float tunL;
       float ln(float d, float w, float aa){ return clamp((w - abs(d)) / aa + .5, 0.0, 1.0) * min(1.0, w * 2.6 / aa); }`)
       .replace('#include <color_fragment>', `
         float x = vP.x, s_ = vP.y, L = vI.x + vI.y; float cd = length(vW - cameraPosition), nf = 1.0 - smoothstep(18.0, 90.0, cd);
@@ -41,19 +41,19 @@ export function createCorridor({ scene, look, env, MAP_DATA }) {
         if (k > .5 && k < L - .5) { if (vI.y > .5 && abs(k - vI.y) < .5) mY = max(mY, ln(abs(x - b) - .17, .07, ax)); else { float f = fract(s_ / 12.0) * 12.0; float ds = clamp((4.0 - f) / as_ + .5, 0.0, 1.0) * clamp(f / as_ + .5, 0.0, 1.0); ds = mix(ds, .34, smoothstep(3.0, 9.0, as_)); mW = max(mW, ln(x - b, .065, ax) * ds); } }
         c = mix(c, wh * (.86 + n3 * .22), mW * wear); c = mix(c, ye * (.86 + n3 * .22), mY * wear); rgh = mix(rgh, .62, max(mW, mY));
         float sh = smoothstep(ed + .1, vH, abs(x)); c = mix(c, c * .72 + vec3(.022,.019,.014), sh * .8);
-        diffuseColor.rgb = c; tunL = vI.z;`)
+        diffuseColor.rgb = c; tunL = vT;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rgh;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        if (tunL > .5) { float u = fract(vP.y / 16.0) - .5; float pool = .34 + .66 * exp(-u * u * 13.0); reflectedLight.directDiffuse *= 0.0; reflectedLight.directSpecular *= 0.0; reflectedLight.indirectSpecular *= .15; reflectedLight.indirectDiffuse = diffuseColor.rgb * vec3(1.0,.74,.42) * pool * 1.55; }`);
+        if (tunL > .5) { float u = fract(vP.y / 16.0) - .5; float pool = .34 + .66 * exp(-u * u * 13.0); reflectedLight.directDiffuse *= 0.0; reflectedLight.directSpecular *= 0.0; reflectedLight.indirectSpecular *= .15; reflectedLight.indirectDiffuse = diffuseColor.rgb * (vec3(1.0,.74,.42) * pool * 1.55 * mix(.16, 1.0, TK) + vec3(1.5,1.55,1.6) * exp(-(tunL - 1.0) / 6.0) * (1.0 - TK)); }`);
   };
   roadM.customProgramCacheKey = () => 'rmwroad';
   const solidM = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   solidM.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); s.uniforms.N = { value: NOISE }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position,1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D N;').replace('#include <color_fragment>', '#include <color_fragment>\n float q = texture2D(N, vec2(vW.x + vW.z, vW.y * .35) * .21).g * .55 + texture2D(N, vec2(vW.x - vW.z, vW.y * 1.4) * .9).a * .45; diffuseColor.rgb *= .66 + q * .66;'); };
   const tunM = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  tunM.onBeforeCompile = s => { s.uniforms.N = { value: NOISE }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aS; varying vec3 vS;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aS;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vS; uniform sampler2D N;').replace('#include <color_fragment>', `#include <color_fragment>
-      if (vS.z < .5) { float n = texture2D(N, vec2(vS.x * .045, vS.y * .16)).g * .6 + texture2D(N, vec2(vS.x * .4, vS.y * .5)).a * .4; float u = fract(vS.x / 16.0) - .5; float lamp = .22 + 1.05 * exp(-(u * u * 14.0 + pow((vS.y - 4.9) * .33, 2.0))); float jn = smoothstep(.02,.05, abs(fract(vS.x / 6.0) - .5) * 2.0 * 3.0 + 0.0); diffuseColor.rgb *= (.60 + n * .75) * lamp * mix(.7, 1.0, jn) * vec3(1.0,.80,.52) * 1.5; }`); };
+  tunM.onBeforeCompile = s => { s.uniforms.N = { value: NOISE }; s.uniforms.TK = TUN; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aS; varying vec3 vS;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aS;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vS; uniform float TK; uniform sampler2D N;').replace('#include <color_fragment>', `#include <color_fragment>
+      if (vS.z < .5) { float n = texture2D(N, vec2(vS.x * .045, vS.y * .16)).g * .6 + texture2D(N, vec2(vS.x * .4, vS.y * .5)).a * .4; float u = fract(vS.x / 16.0) - .5; float lamp = .22 + 1.05 * exp(-(u * u * 14.0 + pow((vS.y - 4.9) * .33, 2.0))); float jn = smoothstep(.02,.05, abs(fract(vS.x / 6.0) - .5) * 2.0 * 3.0 + 0.0); diffuseColor.rgb *= (.60 + n * .75) * mix(.7, 1.0, jn) * (lamp * vec3(1.0,.80,.52) * 1.5 * mix(.14, 1.0, TK) + vec3(.80,.86,.95) * exp(vS.z / 6.0) * (1.0 - TK)); } // de fora o interior é escuro, só com a luz do dia entrando pela boca`); };
   const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(5.2, 3.7, 1.9) });
   const boardMats = t => new THREE.MeshLambertMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .16 });
 
@@ -84,6 +84,8 @@ export function createCorridor({ scene, look, env, MAP_DATA }) {
   // ---------------------------------------------------------------- estado por rota
   let R = null, segs = new Map(), names = [], spots = [], places = [], SEG = 20; const G = new THREE.Group(); scene.add(G); let jobs = [];
   const nameAt = s => { let r = ''; for (const n of names) { if (n[0] <= s) r = n[1]; else break; } return r; };
+  // distância (m) do ponto q até a boca de túnel mais próxima
+  function boca(q) { const P = R.pts; let a = q, b = q; while (a > 0 && P[a - 1].tun) a--; while (b < P.length - 1 && P[b].tun) b++; return Math.min(R.cum[q] - R.cum[a], R.cum[b] - R.cum[q]); }
   function sample(s) { s = Math.max(0, Math.min(R.total - .01, s)); let lo = 0, hi = R.cum.length - 1; while (lo < hi - 1) { const m = (lo + hi) >> 1; if (R.cum[m] <= s) lo = m; else hi = m; } const a = R.pts[lo], b = R.pts[lo + 1], t = (s - R.cum[lo]) / (R.cum[lo + 1] - R.cum[lo] || 1); let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; return { x: a.x + dx * t, z: a.z + dz * t, y: lerp(a.y, b.y, t), dx: dx / L, dz: dz / L, half: lerp(a.half, b.half, t), idx: lo, tun: a.tun, br: a.br, ln: a.ln, onc: a.onc }; }
   const off = (c, o, y = 0) => [c.x - c.dz * o, c.y + y, c.z + c.dx * o];
   function setRoute(r) {
@@ -107,7 +109,7 @@ export function createCorridor({ scene, look, env, MAP_DATA }) {
     const at = (i, o, y = 0) => [P[i].x + P[i].nx * o, P[i].y + y, P[i].z + P[i].nz * o];
     { // pista
       const p = [], n = [], aP = [], aI = [], idx = [], cols = [-1, -.5, 0, .5, 1];
-      for (let i = i0; i < i1; i++) for (const q of [i, i + 1]) { const g = (P[Math.min(P.length - 1, q + 1)].y - P[Math.max(0, q - 1)].y) / ((R.cum[Math.min(P.length - 1, q + 1)] - R.cum[Math.max(0, q - 1)]) || 1), h = P[q].half + .62; for (const c of cols) { const v = at(q, c * h, .02); p.push(v[0] - O[0], v[1] - O[1], v[2] - O[2]); const dx = P[q].nz, dz = -P[q].nx, l = Math.hypot(1, g); n.push(-dx * g / l, 1 / l, -dz * g / l); aP.push(c * h, R.cum[q] % 7920); aI.push(P[i].ln, P[i].onc, P[q].half, P[i].tun ? 1 : 0); } if (q === i + 1) { const b = p.length / 3 - 10; for (let c = 0; c < 4; c++) { const a = b + c, d = a + 5; idx.push(a, a + 1, d, a + 1, d + 1, d); } if (R.cum[i + 1] % 7920 < R.cum[i] % 7920) for (let c = 0; c < 5; c++) aP[(b + 5 + c) * 2 + 1] = R.cum[i] % 7920 + R.cum[i + 1] - R.cum[i]; } }
+      for (let i = i0; i < i1; i++) for (const q of [i, i + 1]) { const g = (P[Math.min(P.length - 1, q + 1)].y - P[Math.max(0, q - 1)].y) / ((R.cum[Math.min(P.length - 1, q + 1)] - R.cum[Math.max(0, q - 1)]) || 1), h = P[q].half + .62; for (const c of cols) { const v = at(q, c * h, .02); p.push(v[0] - O[0], v[1] - O[1], v[2] - O[2]); const dx = P[q].nz, dz = -P[q].nx, l = Math.hypot(1, g); n.push(-dx * g / l, 1 / l, -dz * g / l); aP.push(c * h, R.cum[q] % 7920); aI.push(P[i].ln, P[i].onc, P[q].half, P[i].tun ? 1 + boca(q) : 0); } if (q === i + 1) { const b = p.length / 3 - 10; for (let c = 0; c < 4; c++) { const a = b + c, d = a + 5; idx.push(a, a + 1, d, a + 1, d + 1, d); } if (R.cum[i + 1] % 7920 < R.cum[i] % 7920) for (let c = 0; c < 5; c++) aP[(b + 5 + c) * 2 + 1] = R.cum[i] % 7920 + R.cum[i + 1] - R.cum[i]; } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('aP', new THREE.Float32BufferAttribute(aP, 2)); g.setAttribute('aI', new THREE.Float32BufferAttribute(aI, 4)); g.setIndex(idx); const m = new THREE.Mesh(g, roadM); m.material.side = THREE.DoubleSide; add(m, false);
     } yield;
     // perfis laterais
@@ -161,15 +163,16 @@ export function createCorridor({ scene, look, env, MAP_DATA }) {
       for (const E of [A, D]) { const gy = env.groundH(E[0], E[2]); B.box(E[0], gy - 1, E[2], .5, y - .35 - gy + 1, .5, ax, az, CONC); } for (const [E, sg] of [[A, -1], [D, 1]]) { const gy = env.groundH(E[0], E[2]), dx = -az, dz = ax, H = y - gy; let px = E[0], pz = E[2], py = y; for (let r = 0; r < 2; r++) { const ln = Math.min(24, H * 3.4), ex = px + dx * ln * (r ? -1 : 1), ez = pz + dz * ln * (r ? -1 : 1), ey = py - H / 2; const w = 1.2, o = sg * (r ? 2.6 : 0), X = ax * o, Z = az * o; B.quad([px + X - ax * w, py, pz + Z - az * w], [px + X + ax * w, py, pz + Z + az * w], [ex + X + ax * w, ey, ez + Z + az * w], [ex + X - ax * w, ey, ez + Z - az * w], [0, 1, 0], CONC2); for (const g2 of [-1, 1]) B.quad([px + X + ax * w * g2, py - .2, pz + Z + az * w * g2], [ex + X + ax * w * g2, ey - .2, ez + Z + az * w * g2], [ex + X + ax * w * g2, ey + 1.1, ez + Z + az * w * g2], [px + X + ax * w * g2, py + 1.1, pz + Z + az * w * g2], [ax * g2, 0, az * g2], cc); B.box(ex + X, gy - 1, ez + Z, .3, ey - gy + 1, .3, 1, 0, CONC); px = ex; pz = ez; py = ey; } } }
     yield;
     // ---- túneis
-    const tq = (a, b, c, d, n, col, S) => { T.quad(a, b, c, d, n, col); for (const q of [0, 1, 2, 0, 2, 3]) T.s.push(...S[q]); };
-    for (let i = i0; i < i1; i++) { if (!P[i].tun) continue; const pr = h => [[h + 1.25, 0], [h + 1.35, 2.3], [h + 1.35, 4.0], [h * .86 + .9, 5.6], [h * .5, 6.5], [0, 6.85]], A = pr(P[i].half), Bb = pr(P[i + 1].half), sA = R.cum[i], sB = R.cum[i + 1]; for (const sg of [-1, 1]) for (let q = 0; q < 5; q++) { const a = at(i, sg * A[q][0], A[q][1]), b = at(i + 1, sg * Bb[q][0], Bb[q][1]), c = at(i + 1, sg * Bb[q + 1][0], Bb[q + 1][1]), d = at(i, sg * A[q + 1][0], A[q + 1][1]), col = q === 0 ? [.62, .60, .54] : q === 1 ? [.40, .385, .35] : [.24, .23, .21]; tq(a, b, c, d, [0, 0, 1], col, [[sA, A[q][1], 0], [sB, A[q][1], 0], [sB, A[q + 1][1], 0], [sA, A[q + 1][1], 0]]); }
+    const tq = (a, b, c, d, n, col, S) => { T.quad(a, b, c, d, n, col); for (const q of [0, 1, 2, 0, 2, 3]) T.s.push(S[q][0], S[q][1], -boca(S[q][0] > sMeio ? iq + 1 : iq)); }; let iq = 0, sMeio = 0;
+    for (let i = i0; i < i1; i++) { if (!P[i].tun) continue; iq = i; sMeio = (R.cum[i] + R.cum[i + 1]) / 2; const pr = h => [[h + 1.25, 0], [h + 1.35, 2.3], [h + 1.35, 4.0], [h * .86 + .9, 5.6], [h * .5, 6.5], [0, 6.85]], A = pr(P[i].half), Bb = pr(P[i + 1].half), sA = R.cum[i], sB = R.cum[i + 1]; for (const sg of [-1, 1]) for (let q = 0; q < 5; q++) { const a = at(i, sg * A[q][0], A[q][1]), b = at(i + 1, sg * Bb[q][0], Bb[q][1]), c = at(i + 1, sg * Bb[q + 1][0], Bb[q + 1][1]), d = at(i, sg * A[q + 1][0], A[q + 1][1]), col = q === 0 ? [.62, .60, .54] : q === 1 ? [.40, .385, .35] : [.24, .23, .21]; tq(a, b, c, d, [0, 0, 1], col, [[sA, A[q][1], 0], [sB, A[q][1], 0], [sB, A[q + 1][1], 0], [sA, A[q + 1][1], 0]]); }
       for (const sg of [-1, 1]) { strip(B, i, sg, [[.62, 0], [.62, .22], [1.3, .22]], CONC2); const a = at(i, sg * (P[i].half + 1.33), 2.32), b = at(i + 1, sg * (P[i + 1].half + 1.33), 2.32), c = [b[0], b[1] + .16, b[2]], d = [a[0], a[1] + .16, a[2]]; tq(a, b, c, d, [0, 0, 1], [.55, .30, .02], [[sA, 4, 0], [sB, 4, 0], [sB, 4, 0], [sA, 4, 0]]); }
       const n = Math.ceil(sA / 8), m = Math.floor(sB / 8); for (let q = n; q <= m; q++) { const c = sample(q * 8); if (!c.tun) continue; for (const sg of [-1, 1]) { const v = off(c, sg * (c.half * .80), 5.55); Lm.box(v[0], v[1], v[2], .16, .10, 1.5, c.dx, c.dz, [1, 1, 1]); } if (q % 14 === 0) { const v = off(c, 0, 5.75); T.p.length; B.tube([v[0] - c.dx * 1.6, v[1], v[2] - c.dz * 1.6], [v[0] + c.dx * 1.6, v[1], v[2] + c.dz * 1.6], .42, .42, [.30, .31, .32], 10); } }
       // emboque
       for (const [q, dir] of [[i, -1], [i + 1, 1]]) { const nb = P[q + (dir < 0 ? -1 : 0)]; if (nb && nb.tun) continue; const p = P[q], h = p.half, dx = p.nz * dir, dz = -p.nx * dir, w = h + 8, H = 10.4, D = 1.4, O2 = pr(h), V = (o, y, d) => [p.x + p.nx * o + dx * d, p.y + y, p.z + p.nz * o + dz * d]; const n1 = [dx, 0, dz], cc = [.40, .385, .355];
         for (const sg of [-1, 1]) { for (let u = 0; u < 5; u++) B.quad(V(sg * O2[u][0], O2[u][1], D), V(sg * w, u === 0 ? -1.5 : O2[u][1] / 6.85 * H, D), V(sg * w * (u === 4 ? .0 : 1), O2[u + 1][1] / 6.85 * H, D), V(sg * O2[u + 1][0], O2[u + 1][1], D), n1, cc); B.quad(V(sg * w, 6, D), V(sg * w, H, D), V(0, H, D), V(0, 6.85, D), n1, cc); B.quad(V(sg * w, -1.5, D), V(sg * w, H, D), V(sg * w, H, -15), V(sg * w, -1.5, -15), [p.nx * sg, 0, p.nz * sg], CONC);
           for (let u = 0; u < 5; u++) B.quad(V(sg * O2[u][0], O2[u][1], D), V(sg * O2[u + 1][0], O2[u + 1][1], D), V(sg * O2[u + 1][0], O2[u + 1][1], -1), V(sg * O2[u][0], O2[u][1], -1), n1, CONC);
-          let py = H; for (let u = 0; u < 5; u++) { const o0 = w + u * 4.4, o1 = o0 + 4.4, y1 = H - (u + 1) * 2.0; B.quad(V(sg * o0, -2, D), V(sg * o1, -2, D), V(sg * o1, y1, D), V(sg * o0, py, D), n1, CONC); py = y1; } }
+          B.quad(V(0, -8, D), V(sg * w, -8, D), V(sg * w, -.06, D), V(0, -.06, D), n1, cc); // rodapé: fecha a fresta quando a pista chega por viaduto
+          let py = H; for (let u = 0; u < 5; u++) { const o0 = w + u * 4.4, o1 = o0 + 4.4, y1 = H - (u + 1) * 2.0; B.quad(V(sg * o0, -8, D), V(sg * o1, -8, D), V(sg * o1, y1, D), V(sg * o0, py, D), n1, CONC); py = y1; } }
         B.quad(V(-w, H, D), V(w, H, D), V(w, H, -15), V(-w, H, -15), [0, 1, 0], CONC); B.box(p.x + dx * (D + .15), p.y + H - .9, p.z + dz * (D + .15), w, .9, .25, dx, dz, CONC2);
         if (dir < 0) { const tn = (names.length ? nameAt(R.cum[q] + 60) : '') || 'TÚNEL', tl = /T[úu]nel/i.test(tn) ? tn.replace('Engenheiro', 'Eng.').replace('Vice-Presidente da República', 'Pres.') : 'TÚNEL'; const t = canvasTex(1024, 96, g => { g.fillStyle = '#0a5c30'; g.fillRect(0, 0, 1024, 96); g.fillStyle = '#fff'; g.textAlign = 'center'; let f = 60; do { g.font = `bold ${f}px Arial`; f -= 3; } while (g.measureText(tl.toUpperCase()).width > 980); g.fillText(tl.toUpperCase(), 512, 68); }); const m = new THREE.Mesh(new THREE.PlaneGeometry(13, 1.22), boardMats(t)); m.userData.mat = true; m.userData.tex = t; m.position.set(p.x + dx * (D + .45) - O[0], p.y + 8.35 - O[1], p.z + dz * (D + .45) - O[2]); m.rotation.y = Math.atan2(dx, dz); ob.add(m); } }
     } yield;
@@ -189,7 +192,7 @@ export function createCorridor({ scene, look, env, MAP_DATA }) {
   }
 
   // ---------------------------------------------------------------- streaming
-  function update(s, ms, all) {
+  function update(s, ms, all) { lampM.color.setRGB(5.2, 3.7, 1.9).multiplyScalar(.3 + .7 * TUN.value);
     if (!R) return; let i = 0; { let lo = 0, hi = R.cum.length - 1; while (lo < hi - 1) { const m = (lo + hi) >> 1; if (R.cum[m] <= s) lo = m; else hi = m; } i = lo; } const kc = Math.floor(i / SEG), n = Math.ceil((R.pts.length - 1) / SEG), order = [0, 1, 2, -1, 3, 4, 5, 6, 7, 8]; 
     for (const o of order) { const k = kc + o; if (k < 0 || k >= n || segs.has(k)) continue; const p = R.pts[Math.min(R.pts.length - 1, k * SEG)], q = R.pts[Math.min(R.pts.length - 1, (k + 1) * SEG)]; if (R.cum[k * SEG] > s + 3600) continue; if (env.tile(env.T_(p.x), env.T_(p.z)) === null || env.tile(env.T_(q.x), env.T_(q.z)) === null) continue; const e = { k, ob: null, dead: false }; segs.set(k, e); jobs.push({ g: build(k, e), e }); }
     for (const [k, e] of segs) if (k < kc - 2 || k > kc + 11) { drop(e); segs.delete(k); }

@@ -56,6 +56,7 @@ export async function createEnv({ scene, look, quality }) {
     } return true;
   }
   let tuns = []; const tunEnd = s => { let m = 1e9; for (const t of tuns) if (s > t[0] - 1 && s < t[1] + 1) m = Math.min(m, s - t[0], t[1] - s); return m; };
+  const tunIn = s => { const m = tunEnd(s); return m > 1e8 ? 0 : sst(0, 30, m); }; // quanto já se está "dentro": clareia perto das bocas
   let flag = 0; // 1 = sobre túnel, 2 = pista aberta
   function groundH(x, z) {
     let h = rawH(x, z); flag = 0; if (!near(x, z)) return h; let skip = false;
@@ -65,7 +66,7 @@ export async function createEnv({ scene, look, quality }) {
     if (!skip && N1.d < N1.half + 90) {
       const fl = N1.half + 8.5, yr = N1.y - .14, bl = clamp(Math.abs(h - yr) * 1.5, 9, 70), w = 1 - sst(fl, fl + bl, N1.d); h = lerp(h, yr, w); if (N1.d < N1.half + 6) flag = 2;
     }
-    if (N3.d < N3.half + 7 && N3.d < N1.d) h = Math.min(h, N3.y - 1.9);
+    if (N3.d < N3.half + 7 && N3.d < N1.d && !(flag === 1 && N2.d <= N3.d + .01)) { h = Math.min(h, N3.y - 1.9); if (N3.d < N2.d - .01 && N2.d < 60) flag = 2; } // viaduto que entra direto no túnel: abre o morro na boca
     return h;
   }
   function setRoute(r) {
@@ -180,13 +181,13 @@ export async function createEnv({ scene, look, quality }) {
     const fine = new Uint8Array(256); let nf = 0; for (const p of R.pts) { for (const ox of [-105, 0, 105]) for (const oz of [-105, 0, 105]) { const a = Math.floor((p.x + ox - x0) / 256), b = Math.floor((p.z + oz - z0) / 256); if (a >= 0 && b >= 0 && a < 16 && b < 16 && !fine[b * 16 + a]) { fine[b * 16 + a] = 1; nf++; } }
       for (const ox of [-44, 44]) for (const oz of [-44, 44]) { const a = Math.floor((p.x + ox - x0) / 256), b = Math.floor((p.z + oz - z0) / 256); if (a >= 0 && b >= 0 && a < 16 && b < 16) fine[b * 16 + a] = 2; } }
     const nv = new THREE.Vector3(), grid = (gx, gz, n, s, pos, nrm, av, idx, fn) => {
-      const w = n + 1, H = new Float32Array((n + 3) * (n + 3)), F = new Uint8Array(w * w), V = new Float32Array(w * w), base = pos.length / 3;
-      for (let b = -1; b <= n + 1; b++) for (let a = -1; a <= n + 1; a++) { const x = x0 + gx + a * s, z = z0 + gz + b * s; H[(b + 1) * (n + 3) + a + 1] = fn(x, z); if (a >= 0 && b >= 0 && a <= n && b <= n) { F[b * w + a] = flag; V[b * w + a] = fn === groundH && N1.d < 1e8 ? 1 - sst(N1.half + 5, N1.half + 15, N1.d) : 0; } }
+      const w = n + 1, H = new Float32Array((n + 3) * (n + 3)), F = new Uint8Array(w * w), DR = new Float32Array(w * w).fill(14), V = new Float32Array(w * w), base = pos.length / 3;
+      for (let b = -1; b <= n + 1; b++) for (let a = -1; a <= n + 1; a++) { const x = x0 + gx + a * s, z = z0 + gz + b * s; H[(b + 1) * (n + 3) + a + 1] = fn(x, z); if (a >= 0 && b >= 0 && a <= n && b <= n) { F[b * w + a] = flag; if (fn === groundH && N2.d < N2.half + 6 + s * 1.5) DR[b * w + a] = clamp(H[(b + 1) * (n + 3) + a + 1] - N2.y - 7.2, .2, 14); V[b * w + a] = fn === groundH && N1.d < 1e8 ? 1 - sst(N1.half + 5, N1.half + 15, N1.d) : 0; } }
       for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) { const k = (b + 1) * (n + 3) + a + 1; pos.push(gx + a * s, H[k], gz + b * s); nv.set(H[k - 1] - H[k + 1], 2 * s, H[k - n - 3] - H[k + n + 3]).normalize(); nrm.push(nv.x, nv.y, nv.z); av.push(V[b * w + a]); }
       const tri = (a, b, c) => { const f = F[a] | F[b] | F[c]; if (f === 3) return; idx.push(base + a, base + b, base + c); };
       for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const k = b * w + a; tri(k, k + w, k + 1); tri(k + 1, k + w, k + w + 1); }
-      // saias nas bordas
-      const sk = (ks) => { const st = pos.length / 3; for (const k of ks) { const q = (base + k) * 3; pos.push(pos[q], pos[q + 1] - 14, pos[q + 2]); nrm.push(nrm[q], nrm[q + 1], nrm[q + 2]); av.push(0); } for (let m = 0; m < ks.length - 1; m++) { const a = base + ks[m], b = base + ks[m + 1], c = st + m, d = st + m + 1; idx.push(a, b, c, b, d, c, a, c, b, b, c, d); } };
+      // saias nas bordas (curtas sobre túnel: a aba de 14 m descia e tampava a passagem)
+      const sk = (ks) => { const st = pos.length / 3; for (const k of ks) { const q = (base + k) * 3; pos.push(pos[q], pos[q + 1] - DR[k], pos[q + 2]); nrm.push(nrm[q], nrm[q + 1], nrm[q + 2]); av.push(0); } for (let m = 0; m < ks.length - 1; m++) { if ((F[ks[m]] | F[ks[m + 1]]) === 3) continue; const a = base + ks[m], b = base + ks[m + 1], c = st + m, d = st + m + 1; idx.push(a, b, c, b, d, c, a, c, b, b, c, d); } };
       const r = [...Array(w).keys()]; sk(r); sk(r.map(q => n * w + q)); sk(r.map(q => q * w)); sk(r.map(q => q * w + n));
     };
     let pos = [], nrm = [], av = [], idx = [];
@@ -232,6 +233,7 @@ export async function createEnv({ scene, look, quality }) {
       for (let k = 0; k < pt.length; k++) {
         let [x, z, d] = pt[k]; const a = pt[Math.max(0, k - 1)], b = pt[Math.min(pt.length - 1, k + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
         let g = groundH(x, z), y = g + .16, cut = false, up = 0; if (br) { up = 6.2 * Math.min(1, c0 ? 1 : d / 70, c1 ? 1 : (s - d) / 70); y += up; }
+        if (N2.d <= Math.min(N1.d, N3.d) + .01 && N2.d < N2.half + W + 2 && Math.abs(dx * N2.dx + dz * N2.dz) > .8) cut = true; // via paralela em cima do túnel: descia cortando a boca
         const N = N1.d < N3.d ? N1 : N3; if (N.d < 1e8 && !(N2.d < N.d)) { const par = Math.abs(dx * N.dx + dz * N.dz) > .86, e = N.half + W;
           if (par && ty <= 3 && N.d < e + 1.2 && N.d > N.half + W * .35) { const m = (e + 1.25 - N.d) * Math.sign(N.lat || 1); x -= N.dz * m; z += N.dx * m; N.d = e + 1.25; } // pista oposta colada na nossa: afasta em vez de sumir
           if (N.d < e + 1.2) { if (br && !par && N === N1) y = Math.max(y, N.y + 6.6); else if (!br && N === N3 && N.y - g > 4) { /* passa por baixo */ } else cut = true; }
@@ -404,7 +406,7 @@ export async function createEnv({ scene, look, quality }) {
     const hd = new THREE.Mesh(new THREE.SphereGeometry(1.75, 12, 10), M); hd.scale.y = 1.25; hd.position.y = 32.8; G.add(hd); G.position.set(cx, 714, cz); G.scale.setScalar(1.25); G.rotation.y = Math.PI * .5; scene.add(G); G.updateMatrixWorld(true); G.traverse(o => { o.matrixAutoUpdate = false; });
   }
   function applyQuality() { const Q = quality(); void Q; ranges(); for (const L of [Lv, Lm, Lg]) L.clear(); }
-  return { update, setRoute, groundH, rawH, classAt, tile, near, N1, N2, N3, geoXZ, applyQuality, FAR, IDX, T_, TS, jobs, layers, have, get pending() { return jobs.length; }, bMat, concMat, wireMat,
+  return { update, setRoute, tunIn, groundH, rawH, classAt, tile, near, N1, N2, N3, geoXZ, applyQuality, FAR, IDX, T_, TS, jobs, layers, have, get pending() { return jobs.length; }, bMat, concMat, wireMat,
     // pronto = TUDO que se enxerga a partir daqui já foi montado
     get falta() { let n = jobs.length; for (const L of [far, ...layers]) n += L.miss || 0; return n; }, FDV,
     // solto: algum bloco distante não baixou; não segura a largada por isso
