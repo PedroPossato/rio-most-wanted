@@ -196,14 +196,27 @@ export function createCorridor({ scene, look, env, MAP_DATA }) {
     const t = performance.now(); while (jobs.length && (all || performance.now() - t < ms)) { const j = jobs[0]; if (j.e.dead) { jobs.shift(); continue; } let r; try { r = j.g.next(); } catch (x) { console.error('corredor', x); r = { done: true }; } if (r.done) { jobs.shift(); if (r.value && !j.e.dead) { j.e.ob = r.value; G.add(r.value); r.value.updateMatrixWorld(true); r.value.traverse(q => { q.matrixAutoUpdate = false; }); } } }
   }
   // portais de checkpoint
-  const gateBar = canvasTex(1024, 64, g => { g.fillStyle = '#fff'; g.fillRect(0, 0, 1024, 64); g.fillStyle = 'rgba(0,0,0,.82)'; g.font = 'italic 900 46px Arial'; g.textAlign = 'center'; for (let i = 0; i < 4; i++) g.fillText('CHECKPOINT', 128 + i * 256, 49); });
-  const flagBar = canvasTex(1024, 64, g => { for (let i = 0; i < 64; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) & 1 ? '#111' : '#fff'; g.fillRect(i * 16, j * 16, 16, 16); } });
+  // faixa do pórtico: um letreiro central + setas (ou xadrez na chegada), desenhada na proporção real
+  const bars = new Map(), BH = 1.7;
+  function gateBar(w, fin) {
+    const k = Math.round(w * 2) / 2 + (fin ? 'f' : 'c'); if (bars.has(k)) return bars.get(k); const H = 160, W = Math.round(w / BH * H);
+    const t = canvasTex(W, H, g => { const am = fin ? '#ffffff' : '#ffc928', txt = fin ? 'CHEGADA' : 'CHECKPOINT'; g.fillStyle = '#121417'; g.fillRect(0, 0, W, H); g.fillStyle = am; g.fillRect(0, 0, W, 9); g.fillRect(0, H - 9, W, 9);
+      let f = 104; g.textAlign = 'center'; g.textBaseline = 'middle'; do { g.font = `italic 900 ${f}px "Arial Black", Arial, sans-serif`; f -= 4; } while (g.measureText(txt).width > W * .62 && f > 30); const m = g.measureText(txt).width / 2 + 46; g.fillText(txt, W / 2, H / 2 + 5);
+      if (fin) { for (const sg of [-1, 1]) for (let x = m; x < W / 2; x += 28) for (let y = 0; y < 5; y++) { g.fillStyle = ((x - m) / 28 + y) & 1 ? '#121417' : '#fff'; g.fillRect(W / 2 + (sg > 0 ? x : -x - 28), 10 + y * 28, 28, 28); } }
+      else for (const sg of [-1, 1]) for (let q = 0, x = m; x < W / 2 - 40; q++, x += 62) { g.globalAlpha = Math.max(.25, 1 - q * .16); g.beginPath(); const X = u => W / 2 + sg * (x + u); g.moveTo(X(34), 34); g.lineTo(X(60), 34); g.lineTo(X(26), H / 2); g.lineTo(X(60), H - 34); g.lineTo(X(34), H - 34); g.lineTo(X(0), H / 2); g.fill(); } g.globalAlpha = 1; });
+    bars.set(k, t); return t;
+  }
   function buildGate(s, color) {
-    const c = sample(s), fin = color === 0x66ff7a, grp = new THREE.Group(), H = c.half, mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.5), transparent: true, opacity: .9 }), bm = new THREE.MeshBasicMaterial({ map: fin ? flagBar : gateBar, color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), fin ? .7 : 0), transparent: true, opacity: .95, side: THREE.DoubleSide });
-    const dk = new THREE.MeshLambertMaterial({ color: 0x1b1c1f }); grp.position.set(c.x, c.y, c.z); grp.rotation.y = Math.atan2(c.dx, c.dz);
-    for (const sg of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(.7, 8.0, .7), dk); p.position.set(sg * (H + 1.1), 4.0, 0); const l = new THREE.Mesh(new THREE.BoxGeometry(.16, 7.4, .78), mat); l.position.set(sg * (H + .76), 3.9, 0); grp.add(p, l); }
-    const b = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 2.9, 1.3, .5), dk); b.position.y = 7.6; const f = new THREE.Mesh(new THREE.PlaneGeometry(2 * H + 2.2, 1.0), bm); f.position.set(0, 7.6, -.27); f.rotation.y = Math.PI; const f2 = f.clone(); f2.position.z = .27; f2.rotation.y = 0; const l2 = new THREE.Mesh(new THREE.BoxGeometry(2 * H + 1.6, .12, .56), mat); l2.position.y = 6.9; grp.add(b, f, f2, l2);
-    const O = { get opacity() { return mat.opacity; }, set opacity(v) { mat.opacity = v; bm.opacity = v; } }; G.add(grp); return { grp, mat: O, s };
+    const c = sample(s), fin = color === 0x66ff7a, grp = new THREE.Group(), H = c.half, X = H + 1.15, W = 2 * X + .5, cor = new THREE.Color(fin ? 0x7dffa0 : 0xffc928).multiplyScalar(1.15), mat = new THREE.MeshBasicMaterial({ color: cor.clone() }), bm = new THREE.MeshBasicMaterial({ map: gateBar(W, fin) });
+    const dk = new THREE.MeshLambertMaterial({ color: 0x50555b }), cb = new THREE.MeshLambertMaterial({ color: 0x9a968c }), D = [], B = [], L = [], o = new THREE.Object3D(); grp.position.set(c.x, c.y, c.z); grp.rotation.y = Math.atan2(c.dx, c.dz);
+    const bx = (A, w, h, d, x, y, z, rx = 0) => { o.position.set(x, y, z); o.rotation.x = rx; o.scale.set(w, h, d); o.updateMatrix(); A.push(o.matrix.clone()); };
+    for (const sg of [-1, 1]) { bx(B, .9, 1.0, 1.3, sg * X, .35, 0); // base de concreto, duas colunas e travamento
+      for (const z of [-.36, .36]) bx(D, .15, 7.6, .15, sg * X, 4.4, z); for (let q = 0; q < 6; q++) bx(D, .07, 1.38, .07, sg * X, 1.5 + q * 1.12, 0, q & 1 ? .56 : -.56);
+      bx(L, .10, 5.2, .10, sg * (X - .13), 3.6, -.46); }
+    for (const y of [6.35, 8.2]) bx(D, W, .14, .86, 0, y, 0); bx(D, W, BH, .3, 0, 7.28, 0);
+    for (const [A, m] of [[D, dk], [B, cb], [L, mat]]) { const q = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), m, A.length); A.forEach((M, k) => q.setMatrixAt(k, M)); q.computeBoundingSphere(); q.castShadow = m !== mat; grp.add(q); }
+    for (const z of [-1, 1]) { const f = new THREE.Mesh(new THREE.PlaneGeometry(W, BH), bm); f.position.set(0, 7.28, z * .45); f.rotation.y = z < 0 ? Math.PI : 0; grp.add(f); }
+    G.add(grp); return { grp, s, set passado(v) { mat.color.copy(cor); if (v) mat.color.setRGB(.25, 1.15, .4); bm.color.setRGB(v ? .45 : 1, v ? 1 : 1, v ? .55 : 1); } }; // cruzado = luzes verdes
   }
   return { group: G, setRoute, update, buildGate, sample, nameAt, get pending() { return jobs.length; }, segs, ready(s) { let i = 0; while (i < R.cum.length - 1 && R.cum[i + 1] < s) i++; const e = segs.get(Math.floor(i / SEG)); return !!(e && e.ob); } };
 }

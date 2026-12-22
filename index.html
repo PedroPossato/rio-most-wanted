@@ -10,6 +10,10 @@
   #game { position:fixed; inset:0; }
   /* cor e vinheta agora são feitas no pós-processamento (look.js) */
   #filtro { display:none; }
+  /* cobre a tela enquanto o cenário da largada é montado */
+  #carga { position:fixed; inset:0; z-index:5; background:#0b0e12; transition:opacity .7s; }
+  #carga.ok { opacity:0; pointer-events:none; }
+  #carga i { position:absolute; left:0; bottom:0; height:4px; width:0; background:#ffd34d; }
   #flash { position:fixed; inset:0; pointer-events:none; z-index:6; opacity:0;
     background:rgba(255,40,10,.35); transition:opacity .25s; }
 
@@ -103,6 +107,7 @@
 <body>
 <canvas id="game"></canvas>
 <div id="filtro"></div>
+<div id="carga"><i></i></div>
 <div id="flash"></div>
 
 <div class="hud" id="local">LINHA AMARELA &middot; RIO DE JANEIRO</div>

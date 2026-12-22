@@ -644,6 +644,7 @@ function resetGame() {
   if (!race) return;
   for (const k in keys) keys[k] = false; // teclas do menu não vazam p/ corrida
   selectRoute(race.R);
+  mundoPronto = false; // confere (ou monta) o cenário da largada
   raceS0 = Math.max(0, race.sA);
   finishS = Math.min(race.sB, ROUTE.total - 120);
   const spawnS = raceS0 + 40;
@@ -651,12 +652,12 @@ function resetGame() {
   for (const g of corridor.gatePool) {
     const dentro = g.s > spawnS + 800 && g.s < finishS - 500;
     g.grp.visible = dentro;
-    g.mat.opacity = 0.9;
+    g.passado = false;
     if (dentro) { cps.push(g.s); activeGates.push(g); }
   }
   if (finishGate) {
     corridor.group.remove(finishGate.grp);
-    finishGate.grp.traverse(o => { if (o.geometry && o.geometry !== finishGate.pylG) o.geometry.dispose(); });
+    finishGate.grp.traverse(o => { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } });
   }
   finishGate = corridor.buildGate(finishS, 0x66ff7a);
 
@@ -1293,7 +1294,7 @@ function stepPlayer(dt) {
     const cpS = nextCp < cps.length ? cps[nextCp] : finishS;
     if (c.s >= cpS && Math.abs(c.lat) < ROUTE.pts[c.idx].half + 3) {
       if (nextCp < cps.length) {
-        activeGates[nextCp].mat.opacity = 0.12;
+        activeGates[nextCp].passado = true;
         if (noTimer) {
           showMsg('CHECKPOINT');
         } else {
@@ -1391,7 +1392,8 @@ function stepCamera(dt, fwd, nosOn, surfY, shoulder, g = 0) {
 
 // ================================================================ loop
 let lastT = performance.now();
-let mundoPronto = false; // cenário ao redor da largada já montado?
+const elCarga = document.getElementById('carga');
+let mundoPronto = false, cargaMax = 1, cargaT = 0; // cenário ao redor da largada já montado?
 
 // boot: corredor padrão + carro na largada
 {
@@ -1421,8 +1423,8 @@ function frame() {
     return;
   }
 
-  if (!mundoPronto && env.ready(player.x, player.z) && COR.ready(routeClosest(player.x, player.z, player.hint).s)) {
-    mundoPronto = true;
+  if (!mundoPronto && env.ready(player.x, player.z, cargaT && now - cargaT > 12000) && !COR.pending && COR.ready(routeClosest(player.x, player.z, player.hint).s)) {
+    mundoPronto = true; elCarga.classList.add('ok');
     document.getElementById('goIntro').textContent = 'PRESSIONE ENTER';
   }
   if (state === 'count' && !mundoPronto) { // espera o cenário da largada montar
@@ -1475,11 +1477,16 @@ function frame() {
   if (DEBUG) updateDebug(r);
 
   // portais: só os próximos entram na cena
-  if (corridor && state !== 'intro') for (const g of activeGates) g.grp.visible = g.s > r.c.s - 200 && g.s < r.c.s + 2600;
+  if (corridor && state !== 'intro') for (const g of activeGates) g.grp.visible = g.s > r.c.s - 200 && g.s < r.c.s + 3600;
   drawMinimap();
   car.visible = camMode === 0 || state === 'intro';
   const carregando = !mundoPronto;
-  env.update(player.x, player.z, player.h, dt, carregando ? 60 : 0);
+  if (carregando) { // tela cobre a montagem do cenário
+    elCarga.classList.remove('ok'); cargaMax = Math.max(cargaMax, env.falta);
+    elCarga.firstElementChild.style.width = Math.round(100 * (1 - env.falta / cargaMax)) + '%';
+    cargaT = cargaT || now; // relógio real: depois de 12 s larga mesmo se faltar algum bloco distante
+  } else { cargaMax = 1; cargaT = 0; }
+  env.update(player.x, player.z, player.h, dt, carregando ? 90 : 0);
   COR.update(r.c.s, carregando ? 60 : 3, false);
   setCarEnvIntensity(look.lights(player.x, r.c.y, player.z, player.h, !!r.c.tun, dt) * .88 + .12);
   look.render(dt, Math.min(1, Math.max(0, (Math.abs(r.fwd) - 28) / 60) + (r.nosOn ? .45 : 0)));
