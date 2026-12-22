@@ -6,3 +6,7 @@ query*.txt
 roads_raw2.json
 q_*.txt
 qpenedo.txt
+
+# downloads brutos do ambiente (relevo, satélite, prédios) — regeneráveis
+raw_env/
+__pycache__/

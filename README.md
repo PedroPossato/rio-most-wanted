@@ -48,6 +48,24 @@ Cebolão, Pedágio).
   ("Gardênia Azul 3,2 km · Cidade de Deus 3,9 km · Ilha do Fundão 21 km").
 - Viadutos do entorno são elevados com pilares — nunca sobre a pista jogável.
 
+## Cenário real
+
+O entorno é montado a partir de dados abertos, não de caixas aleatórias:
+
+- **Relevo** do satélite Copernicus (30 m): serras, cortes, aterros, túneis e
+  subidas reais — a pista também sobe e desce (só no visual; a física é plana).
+- **Cobertura do solo** ESA WorldCover (10 m): mata, areia, água, mangue, pasto e
+  cidade aparecem onde existem de fato.
+- **~316 mil prédios** com posição e tamanho reais (Microsoft Building
+  Footprints). A altura vem do OSM quando há (~58 mil); o resto é estimado pela
+  vizinhança. As fachadas são genéricas por tipo (torre, prédio baixo, casa,
+  favela, galpão, comercial).
+- **Ruas do entorno, passarelas, ferrovias e linhas de energia** do OSM.
+- Cristo Redentor no Corcovado. Os outdoors têm marcas fictícias.
+
+**Gráficos** no menu: BAIXA, MÉDIA (padrão em vídeo integrado) e ALTA (padrão em
+placa dedicada). A resolução interna se ajusta sozinha se o jogo perder quadros.
+
 ## Como jogar
 
 **Duplo clique em `jogar.bat`** (requer Python instalado). Ele sobe um servidor
@@ -120,9 +138,17 @@ por carro + trânsito + trajeto + polícia + dificuldade.
 ## Arquivos
 
 - `index.html` / `game.js` — o jogo (Three.js)
+- `look.js` — luz, céu, neblina, sombras e pós-processamento
+- `env.js` / `textures.js` — relevo, água, prédios, ruas e vegetação (por blocos)
+- `corridor.js` — pista, barreiras, postes, placas, túneis, viadutos, pedágio
+- `carmodels.js` — carros, motos e viaturas
+- `env/` — dados do ambiente já compactados (~9 MB) que o jogo carrega
 - `map_data.js` — geometria real processada (rota + vias + túneis)
 - `process_map.py` — regenera `map_data.js` a partir dos dados OSM brutos
 - `linha_amarela_raw.json` / `roads_raw.json` — dados brutos da Overpass API
+- Para regenerar `env/`: `fetch_env.py` (dem, wc, ms) e `fetch_osm_env.py` baixam
+  ~1,2 GB em `raw_env/` (fora do git); depois `env_base.py`, `env_spans.py`,
+  `env_profiles.py` e `env_tiles.py`.
 
 ## Versão e leaderboards
 
@@ -133,3 +159,5 @@ comparáveis). O jogo carrega sempre a versão fresca (cache-busting), então ba
 recarregar a página após uma atualização.
 
 Dados de mapa © colaboradores do [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL).
+Relevo: Copernicus DEM GLO-30 (© DLR/Airbus, fornecido pela ESA/União Europeia). Cobertura do solo: © ESA
+WorldCover 2021 (CC BY 4.0). Prédios: Microsoft Global ML Building Footprints (ODbL).
